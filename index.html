@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Neon Overdrive - Cyberpunk Arcade</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;900&family=Rajdhani:wght@500;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Rajdhani', sans-serif; background-color: #05070f; }
+        .neon-font { font-family: 'Orbitron', sans-serif; }
+        .glow-title { text-shadow: 0 0 15px rgba(168, 85, 247, 0.8), 0 0 30px rgba(236, 72, 153, 0.5); }
+    </style>
+</head>
+<body class="h-full flex flex-col items-center justify-between text-slate-100 p-4 select-none">
+    
+    <!-- Top Header Navigation -->
+    <header class="w-full max-w-4xl flex justify-between items-center border-b border-purple-500/20 pb-3">
+        <div>
+            <h1 class="neon-font text-2xl md:text-3xl font-black bg-gradient-to-r from-cyan-400 via-purple-500 to-pink-500 bg-clip-text text-transparent glow-title">
+                NEON OVERDRIVE
+            </h1>
+            <p class="text-xs text-purple-400 tracking-widest font-semibold uppercase">360° Shield Deflector</p>
+        </div>
+        <div class="flex gap-4 text-center">
+            <div class="bg-slate-900/80 px-4 py-1.5 rounded-xl border border-purple-500/30">
+                <span class="text-[10px] text-slate-400 block font-bold tracking-wider">SCORE</span>
+                <span id="scoreVal" class="neon-font text-xl text-cyan-400 font-bold">0</span>
+            </div>
+            <div class="bg-slate-900/80 px-4 py-1.5 rounded-xl border border-pink-500/30">
+                <span class="text-[10px] text-slate-400 block font-bold tracking-wider">LIVES</span>
+                <span id="livesVal" class="neon-font text-xl text-pink-500 font-bold">3</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Game Canvas Container -->
+    <main class="relative flex items-center justify-center my-auto">
+        <canvas id="gameCanvas" width="500" height="500" class="bg-slate-950 rounded-2xl border-2 border-purple-500/30 shadow-[0_0_50px_rgba(168,85,247,0.15)] cursor-none"></canvas>
+        
+        <!-- Game Over Modal Overlay -->
+        <div id="gameOverModal" class="absolute inset-0 bg-slate-950/90 backdrop-blur-md rounded-2xl flex flex-col items-center justify-center gap-4 hidden">
+            <h2 class="neon-font text-3xl font-black text-pink-500 tracking-widest glow-title">SHIELD BREACHED</h2>
+            <p class="text-slate-300 font-semibold text-lg">FINAL SCORE: <span id="finalScore" class="text-cyan-400 font-bold">0</span></p>
+            <button id="restartBtn" class="px-6 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 to-pink-500 hover:from-purple-500 hover:to-pink-400 text-white font-bold tracking-wider text-sm transition-all transform active:scale-95 shadow-lg shadow-purple-500/30">
+                REINITIALIZE SHIELD
+            </button>
+        </div>
+    </main>
+
+    <!-- Controls Banner -->
+    <footer class="w-full max-w-4xl text-center text-xs text-slate-400 bg-slate-900/40 py-2 rounded-xl border border-slate-800">
+        🎮 Move your mouse across the canvas (or use <kbd class="px-1.5 py-0.5 bg-slate-800 rounded border border-slate-700 text-purple-300">Left/Right Arrow Keys</kbd>) to rotate your shield. Align shield color with incoming lasers!
+    </footer>
+
+    <!-- Interactive Game Engine -->
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreVal = document.getElementById('scoreVal');
+        const livesVal = document.getElementById('livesVal');
+        const gameOverModal = document.getElementById('gameOverModal');
+        const finalScore = document.getElementById('finalScore');
+        const restartBtn = document.getElementById('restartBtn');
+
+        const CENTER_X = canvas.width / 2;
+        const CENTER_Y = canvas.height / 2;
+        const SHIELD_RADIUS = 70;
+        const COLORS = ['#00f0ff', '#ff0055', '#39ff14'];
+
+        let shieldAngle = 0;
+        let score = 0;
+        let lives = 3;
+        let isGameOver = false;
+        let lasers = [];
+        let particles = [];
+        let spawnInterval = 90;
+        let frameCount = 0;
+        let keys = {};
+
+        window.addEventListener('keydown', e => keys[e.key] = true);
+        window.addEventListener('keyup', e => keys[e.key] = false);
+
+        canvas.addEventListener('mousemove', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            const mouseX = e.clientX - rect.left - CENTER_X;
+            const mouseY = e.clientY - rect.top - CENTER_Y;
+            shieldAngle = Math.atan2(mouseY, mouseX);
+        });
+
+        restartBtn.addEventListener('click', resetGame);
+
+        function resetGame() {
+            score = 0;
+            lives = 3;
+            isGameOver = false;
+            lasers = [];
+            particles = [];
+            spawnInterval = 90;
+            scoreVal.textContent = score;
+            livesVal.textContent = lives;
+            gameOverModal.classList.add('hidden');
+            requestAnimationFrame(gameLoop);
+        }
+
+        function spawnLaser() {
+            const angle = Math.random() * Math.PI * 2;
+            const spawnDistance = 260;
+            const color = COLORS[Math.floor(Math.random() * COLORS.length)];
+            const speed = 2 + Math.min(score * 0.1, 4);
+
+            lasers.push({
+                x: CENTER_X + Math.cos(angle) * spawnDistance,
+                y: CENTER_Y + Math.sin(angle) * spawnDistance,
+                angle: angle,
+                color: color,
+                speed: speed,
+                dist: spawnDistance
+            });
+        }
+
+        function createExplosion(x, y, color) {
+            for (let i = 0; i < 12; i++) {
+                const particleAngle = Math.random() * Math.PI * 2;
+                const speed = 1 + Math.random() * 3;
+                particles.push({
+                    x: x, y: y,
+                    vx: Math.cos(particleAngle) * speed,
+                    vy: Math.sin(particleAngle) * speed,
+                    color: color,
+                    life: 1.0
+                });
+            }
+        }
+
+        function gameLoop() {
+            if (isGameOver) return;
+
+            // Clear Background
+            ctx.fillStyle = 'rgba(5, 7, 15, 0.3)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Handle Arrow Key Controls
+            if (keys['ArrowLeft']) shieldAngle -= 0.08;
+            if (keys['ArrowRight']) shieldAngle += 0.08;
+
+            // Render Central Core
+            ctx.beginPath();
+            ctx.arc(CENTER_X, CENTER_Y, 20, 0, Math.PI * 2);
+            ctx.fillStyle = '#00f0ff';
+            ctx.shadowColor = '#00f0ff';
+            ctx.shadowBlur = 15;
+            ctx.fill();
+            ctx.shadowBlur = 0;
+
+            // Render Player Shield Arc
+            const shieldArcWidth = Math.PI / 2.5;
+            ctx.beginPath();
+            ctx.arc(CENTER_X, CENTER_Y, SHIELD_RADIUS, shieldAngle - shieldArcWidth / 2, shieldAngle + shieldArcWidth / 2);
+            ctx.lineWidth = 8;
+            ctx.strokeStyle = '#00f0ff';
+            ctx.shadowColor = '#00f0ff';
+            ctx.shadowBlur = 12;
+            ctx.stroke();
+            ctx.shadowBlur = 0;
+
+            // Spawn Lasers
+            frameCount++;
+            if (frameCount % Math.max(30, Math.floor(spawnInterval - score)) === 0) {
+                spawnLaser();
+            }
+
+            // Update & Draw Lasers
+            for (let i = lasers.length - 1; i >= 0; i--) {
+                const laser = lasers[i];
+                laser.dist -= laser.speed;
+                laser.x = CENTER_X + Math.cos(laser.angle) * laser.dist;
+                laser.y = CENTER_Y + Math.sin(laser.angle) * laser.dist;
+
+                ctx.beginPath();
+                ctx.arc(laser.x, laser.y, 6, 0, Math.PI * 2);
+                ctx.fillStyle = laser.color;
+                ctx.shadowColor = laser.color;
+                ctx.shadowBlur = 10;
+                ctx.fill();
+                ctx.shadowBlur = 0;
+
+                // Check collision with Shield
+                if (laser.dist <= SHIELD_RADIUS + 4 && laser.dist >= SHIELD_RADIUS - 8) {
+                    let angleDiff = Math.abs(shieldAngle - laser.angle);
+                    angleDiff = Math.atan2(Math.sin(angleDiff), Math.cos(angleDiff));
+
+                    if (Math.abs(angleDiff) <= shieldArcWidth / 2) {
+                        // Deflected!
+                        score += 10;
+                        scoreVal.textContent = score;
+                        createExplosion(laser.x, laser.y, laser.color);
+                        lasers.splice(i, 1);
+                        continue;
+                    }
+                }
+
+                // Check collision with Core
+                if (laser.dist <= 20) {
+                    lives--;
+                    livesVal.textContent = lives;
+                    createExplosion(laser.x, laser.y, '#ff0055');
+                    lasers.splice(i, 1);
+
+                    if (lives <= 0) {
+                        isGameOver = true;
+                        finalScore.textContent = score;
+                        gameOverModal.classList.remove('hidden');
+                        return;
+                    }
+                }
+            }
+
+            // Render Particle Effects
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.x += p.vx;
+                p.y += p.vy;
+                p.life -= 0.04;
+
+                if (p.life <= 0) {
+                    particles.splice(i, 1);
+                    continue;
+                }
+
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, 3, 0, Math.PI * 2);
+                ctx.fillStyle = p.color;
+                ctx.globalAlpha = p.life;
+                ctx.fill();
+                ctx.globalAlpha = 1.0;
+            }
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        resetGame();
+    </script>
+</body>
+</html>
